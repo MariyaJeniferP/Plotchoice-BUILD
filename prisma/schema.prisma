@@ -1,0 +1,203 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Unit {
+  NOS   @map("Nos")
+  SQ_FT @map("Sq.ft")
+  SQ_M  @map("Sq.m")
+  CUM   @map("Cum")
+  KG    @map("Kg")
+  TONNE @map("Tonne")
+  BAG   @map("Bag")
+  DAY   @map("Day")
+  LS    @map("L.S.")
+
+  @@map("unit")
+}
+
+enum Role {
+  ADMIN     @map("admin")
+  ESTIMATOR @map("estimator")
+  VIEWER    @map("viewer")
+
+  @@map("user_role")
+}
+
+enum AccountStatus {
+  PENDING  @map("pending")
+  ACTIVE   @map("active")
+  REJECTED @map("rejected")
+
+  @@map("account_status")
+}
+
+enum EstimateStatus {
+  DRAFT     @map("draft")
+  SUBMITTED @map("submitted")
+  APPROVED  @map("approved")
+  REJECTED  @map("rejected")
+
+  @@map("estimate_status")
+}
+
+model User {
+  id           String        @id @default(uuid()) @db.Uuid
+  name         String
+  email        String        @unique
+  passwordHash String        @map("password_hash")
+  role         Role?
+  status       AccountStatus @default(PENDING)
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+
+  projects          Project[]              @relation("ProjectEstimator")
+  viewerProjects    Project[]              @relation("ProjectViewer")
+  notifications     ActivityNotification[]
+  reviewedEstimates EstimateSettings[]     @relation("EstimateReviewer")
+
+  @@index([role])
+  @@index([status])
+  @@map("users")
+}
+
+model Project {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  viewerId     String?  @map("viewer_id") @db.Uuid
+  projectName  String   @map("project_name")
+  customerName String   @map("customer_name")
+  location     String
+  buildingType String   @map("building_type")
+  builtUpArea  Decimal  @map("built_up_area") @db.Decimal(12, 2)
+  floors       Int      @default(1)
+  notes        String?
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  user             User                   @relation("ProjectEstimator", fields: [userId], references: [id], onDelete: Cascade)
+  viewer           User?                  @relation("ProjectViewer", fields: [viewerId], references: [id], onDelete: SetNull)
+  boqItems         BoqItem[]
+  estimateSettings EstimateSettings?
+  notifications    ActivityNotification[]
+
+  @@index([userId])
+  @@index([viewerId])
+  @@index([createdAt(sort: Desc)])
+  @@map("projects")
+}
+
+model BoqItem {
+  id            String   @id @default(uuid()) @db.Uuid
+  projectId     String   @map("project_id") @db.Uuid
+  materialId    String?  @map("material_id") @db.Uuid
+  category      String
+  description   String
+  specification String?
+  unit          Unit
+  quantity      Decimal  @db.Decimal(14, 3)
+  unitRate      Decimal  @map("unit_rate") @db.Decimal(14, 2)
+  amount        Decimal  @db.Decimal(14, 2)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  project  Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  material Material? @relation(fields: [materialId], references: [id], onDelete: SetNull)
+
+  @@index([projectId])
+  @@index([materialId])
+  @@index([category])
+  @@map("boq_items")
+}
+
+model Material {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  category  String
+  unit      Unit
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  rates    MaterialRate[]
+  boqItems BoqItem[]
+
+  @@unique([name, unit])
+  @@index([category])
+  @@index([isActive])
+  @@map("materials")
+}
+
+model MaterialRate {
+  id            String   @id @default(uuid()) @db.Uuid
+  materialId    String   @map("material_id") @db.Uuid
+  location      String   @default("Standard")
+  rate          Decimal  @db.Decimal(14, 2)
+  effectiveDate DateTime @default(now()) @map("effective_date") @db.Date
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  material Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@unique([materialId, location, effectiveDate])
+  @@index([materialId, location, effectiveDate(sort: Desc)])
+  @@map("material_rates")
+}
+
+model EstimateSettings {
+  id                 String         @id @default(uuid()) @db.Uuid
+  projectId          String         @unique @map("project_id") @db.Uuid
+  overheadPercentage Decimal        @default(5.00) @map("overhead_percentage") @db.Decimal(5, 2)
+  profitPercentage   Decimal        @default(10.00) @map("profit_percentage") @db.Decimal(5, 2)
+  taxPercentage      Decimal        @default(0.00) @map("tax_percentage") @db.Decimal(5, 2)
+  status             EstimateStatus @default(DRAFT)
+  submittedAt        DateTime?      @map("submitted_at")
+  reviewedAt         DateTime?      @map("reviewed_at")
+  reviewedById       String?        @map("reviewed_by_id") @db.Uuid
+  reviewNote         String?        @map("review_note")
+  createdAt          DateTime       @default(now()) @map("created_at")
+  updatedAt          DateTime       @updatedAt @map("updated_at")
+
+  project    Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  reviewedBy User?   @relation("EstimateReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([reviewedById])
+  @@map("estimate_settings")
+}
+
+enum ActivityType {
+  PROJECT_CREATED  @map("project_created")
+  PROJECT_UPDATED  @map("project_updated")
+  BOQ_ADDED        @map("boq_added")
+  BOQ_UPDATED      @map("boq_updated")
+  BOQ_DELETED      @map("boq_deleted")
+  ESTIMATE_UPDATED @map("estimate_updated")
+
+  @@map("activity_type")
+}
+
+model ActivityNotification {
+  id          String       @id @default(uuid()) @db.Uuid
+  userId      String       @map("user_id") @db.Uuid
+  projectId   String?      @map("project_id") @db.Uuid
+  type        ActivityType
+  title       String
+  description String
+  href        String
+  isRead      Boolean      @default(false) @map("is_read")
+  readAt      DateTime?    @map("read_at")
+  createdAt   DateTime     @default(now()) @map("created_at")
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([userId, isRead])
+  @@map("activity_notifications")
+}
