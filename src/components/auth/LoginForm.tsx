@@ -6,6 +6,8 @@ import { loginSchema } from "@/lib/validation/auth";
 
 type FieldErrors = Partial<Record<"email" | "password", string>>;
 
+const LOGIN_TIMEOUT_MS = 15_000;
+
 export function LoginForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -33,11 +35,15 @@ export function LoginForm() {
     }
 
     setIsSubmitting(true);
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), LOGIN_TIMEOUT_MS);
+
     try {
       const response = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(parsed.data),
+        signal: controller.signal,
       });
 
       const data = await response.json().catch(() => null);
@@ -55,11 +61,18 @@ export function LoginForm() {
 
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Full reload clears per-session Next.js client cache on sign-in.
       window.location.assign("/dashboard");
-    } catch {
-      setFormError(
-        "Unable to reach the server. Please check your connection and try again."
-      );
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") {
+        setFormError(
+          "Sign-in timed out while waiting for the server. Please try again."
+        );
+      } else {
+        setFormError(
+          "Unable to reach the server. Please check your connection and try again."
+        );
+      }
     } finally {
+      window.clearTimeout(timeoutId);
       setIsSubmitting(false);
     }
   }

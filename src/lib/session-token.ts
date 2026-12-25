@@ -11,13 +11,21 @@ const globalForBoot = globalThis as unknown as {
 };
 
 /**
- * Generates a unique ID per server process boot (shared via process.env across
- * proxy, API routes, and Server Components). Restarting the terminal/server
- * invalidates all previously issued session cookies so users must sign in again.
+ * Returns the expected server session ID (`sid`) claim when applicable:
+ * - If `PLOTCHOICE_SERVER_BOOT_ID` is explicitly configured in the environment, use it
+ *   across all instances (allows instant global session revocation).
+ * - On Vercel serverless (where instances do not share process memory), do not generate
+ *   a random per-process ID; rely on HS256 JWT signature, issuer/audience, 12h expiry,
+ *   HTTP-only secure cookies, and live DB status/role checks.
+ * - On single-process local/self-hosted servers, generate a random ID once per boot so
+ *   restarting the server invalidates prior sessions.
  */
-function getServerBootId(): string {
+function getExpectedSessionBootId(): string | null {
   if (process.env.PLOTCHOICE_SERVER_BOOT_ID) {
     return process.env.PLOTCHOICE_SERVER_BOOT_ID;
+  }
+  if (process.env.VERCEL) {
+    return null;
   }
   if (!globalForBoot.__plotchoiceServerBootId) {
     globalForBoot.__plotchoiceServerBootId = globalThis.crypto.randomUUID();
@@ -43,10 +51,11 @@ function getJwtSecret(): Uint8Array {
 }
 
 export async function signSessionToken(payload: SessionPayload): Promise<string> {
+  const bootId = getExpectedSessionBootId();
   return new SignJWT({
     email: payload.email,
     name: payload.name,
-    sid: getServerBootId(),
+    ...(bootId ? { sid: bootId } : {}),
   })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(payload.sub)
@@ -70,13 +79,13 @@ export async function verifySessionToken(
     if (
       typeof payload.sub !== "string" ||
       typeof payload.email !== "string" ||
-      typeof payload.name !== "string" ||
-      typeof payload.sid !== "string"
+      typeof payload.name !== "string"
     ) {
       return null;
     }
 
-    if (payload.sid !== getServerBootId()) {
+    const expectedBootId = getExpectedSessionBootId();
+    if (expectedBootId !== null && payload.sid !== expectedBootId) {
       return null;
     }
 
