@@ -109,7 +109,7 @@ export function BrandMark({ theme = "light", size = "md" }: BrandMarkProps) {
       </svg>
 
       {/* Continuous brand title + subtitle */}
-      <div className="flex min-w-0 flex-col justify-center">
+      <div className="flex min-w-0 flex-col justify-center pt-1">
         <span
           className={`font-bold leading-none tracking-[-0.025em] whitespace-nowrap ${tokens.plotchoice} ${
             isDark ? "text-white" : "text-slate-900"
@@ -125,11 +125,11 @@ export function BrandMark({ theme = "light", size = "md" }: BrandMarkProps) {
           </span>
         </span>
         <span
-          className={`mt-1 font-medium leading-tight tracking-[0.01em] ${tokens.sub} ${
+          className={`mt-1 whitespace-nowrap font-medium leading-tight tracking-[0.01em] ${tokens.sub} ${
             isDark ? "text-slate-400" : "text-slate-500"
           }`}
         >
-          Construction Estimation &amp; BOQ Management
+          BOQ &amp; Cost Estimation
         </span>
       </div>
     </div>
